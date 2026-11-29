@@ -74,3 +74,33 @@ it('validates Argon2 parameters against effective default options', function ():
         ->and(fn () => new PasswordHasher('argon2id', ['threads' => intdiv(PASSWORD_ARGON2_DEFAULT_MEMORY_COST, 8) + 1]))
         ->toThrow(\InvalidArgumentException::class);
 });
+
+it('rejects embedded NUL even below the bcrypt length limit', function (): void {
+    $hasher = new PasswordHasher(options: ['cost' => 4]);
+    $hash = $hasher->hash('prefix');
+
+    expect(fn () => $hasher->hash("prefix\0suffix"))->toThrow(\InvalidArgumentException::class);
+    expect($hasher->verify("prefix\0suffix", $hash))->toBeFalse()
+        ->and($hasher->verify('prefix', $hash))->toBeTrue();
+});
+
+it('bases verification on the stored hash rather than the configured algorithm', function (): void {
+    if (!in_array('argon2id', password_algos(), true)) {
+        $this->markTestSkipped('Argon2id is unavailable.');
+    }
+
+    $bcrypt = new PasswordHasher(options: ['cost' => 4]);
+    $argon = new PasswordHasher('argon2id', ['memory_cost' => 8192, 'time_cost' => 1]);
+    $short = 'fixture password';
+    $long = str_repeat('x', 73);
+    $bcryptHash = $bcrypt->hash($short);
+    $argonHash = $argon->hash($long);
+
+    expect($argon->verify($short, $bcryptHash))->toBeTrue()
+        ->and($argon->verify("fixture password\0suffix", $bcryptHash))->toBeFalse()
+        ->and($bcrypt->verify($long, $argonHash))->toBeTrue()
+        ->and($bcrypt->verify(substr($long, 0, 72), $argonHash))->toBeFalse()
+        ->and($argon->needsRehash($bcryptHash))->toBeTrue()
+        ->and($argon->needsRehash($argonHash))->toBeFalse()
+        ->and($bcrypt->needsRehash($bcryptHash))->toBeFalse();
+});

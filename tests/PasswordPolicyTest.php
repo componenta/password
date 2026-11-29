@@ -39,3 +39,13 @@ it('rejects malformed result values', function (): void {
         expect(fn () => new PasswordValidationResult($violations))->toThrow(\InvalidArgumentException::class);
     }
 });
+
+it('keeps valid strength violations and preserves the supplied order', function (): void {
+    $result = new PasswordValidationResult(
+        [PasswordViolation::Blocklisted, PasswordViolation::InsufficientStrength],
+        PasswordStrength::Weak,
+    );
+    expect($result->violations)->toBe([PasswordViolation::Blocklisted, PasswordViolation::InsufficientStrength])
+        ->and($result->strength)->toBe(PasswordStrength::Weak)
+        ->and($result->isValid())->toBeFalse();
+});

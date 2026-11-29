@@ -177,3 +177,67 @@ it('snapshots referenced context values before invoking dependencies', function 
         ->and($estimator->received)->toBe(['original-context'])
         ->and($term)->toBe("invalid\0context");
 });
+
+it('accepts the exact upper length and context limits, without off-by-one errors', function (): void {
+    $estimator = new class implements PasswordStrengthEstimatorInterface {
+        public function estimate(#[\SensitiveParameter] string $password, #[\SensitiveParameter] array $context = []): PasswordStrength
+        {
+            return PasswordStrength::Medium;
+        }
+    };
+
+    $validator = new PasswordValidator(new ArrayPasswordBlocklist([]), estimator: $estimator);
+    foreach ([str_repeat('a', 128), str_repeat('🙂', 128)] as $password) {
+        expect($validator->validate($password, array_fill(0, 64, str_repeat('x', 64)))->isValid())->toBeTrue()
+            ->and($validator->validate($password, [str_repeat('я', 256)])->isValid())->toBeTrue();
+    }
+    expect(fn () => $validator->validate(str_repeat('a', 128), array_fill(0, 64, str_repeat('x', 65))))
+        ->toThrow(\InvalidArgumentException::class);
+});
+
+it('uses the configured minimum instead of the default and preserves raw Unicode bytes', function (): void {
+    $precomposed = str_repeat('é', 8);
+    $decomposed = str_repeat("e\u{0301}", 8);
+    $validator = new PasswordValidator(new ArrayPasswordBlocklist([$precomposed]), new PasswordPolicy(minLength: 8));
+    expect($validator->validate(str_repeat('a', 7))->violations)->toBe([PasswordViolation::TooShort])
+        ->and($validator->validate(str_repeat('a', 8))->isValid())->toBeTrue()
+        ->and($validator->validate($precomposed)->violations)->toBe([PasswordViolation::Blocklisted])
+        ->and($validator->validate($decomposed)->isValid())->toBeTrue();
+});
+
+it('does not invoke the estimator after a blocklist failure', function (): void {
+    $blocklist = new class implements PasswordBlocklistInterface {
+        public function contains(#[\SensitiveParameter] string $password): bool
+        {
+            throw new \Componenta\Stdlib\Exception\PasswordBlocklistException('lookup unavailable');
+        }
+    };
+    $estimator = new class implements PasswordStrengthEstimatorInterface {
+        public int $calls = 0;
+
+        public function estimate(#[\SensitiveParameter] string $password, #[\SensitiveParameter] array $context = []): PasswordStrength
+        {
+            ++$this->calls;
+            return PasswordStrength::VeryStrong;
+        }
+    };
+
+    expect(fn () => (new PasswordValidator($blocklist, estimator: $estimator))->validate('adequately long password'))
+        ->toThrow(PasswordBlocklistException::class);
+    expect($estimator->calls)->toBe(0);
+});
+
+it('accepts 128 Unicode code points with Argon2id without truncation', function (): void {
+    if (!in_array('argon2id', password_algos(), true)) {
+        $this->markTestSkipped('Argon2id is unavailable.');
+    }
+
+    $password = str_repeat('🙂', 128);
+    $hasher = new PasswordHasher('argon2id', ['memory_cost' => 8192, 'time_cost' => 1]);
+    $validator = new PasswordValidator(new ArrayPasswordBlocklist([]));
+    expect($validator->validate($password)->isValid())->toBeTrue();
+    $hash = $hasher->hash($password);
+    expect($hasher->verify($password, $hash))->toBeTrue()
+        ->and($hasher->verify($password . 'x', $hash))->toBeFalse()
+        ->and($hasher->verify(substr($password, 0, -4), $hash))->toBeFalse();
+});

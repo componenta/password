@@ -31,6 +31,16 @@ function expectFailure(callable $operation): void
         check($exception instanceof PasswordStrengthEstimationException, 'concrete sanitized exception');
         check($exception->getPrevious() === null, 'no upstream exception');
         check(!str_contains((string) $exception, 'fixture-secret'), 'no password or context in error');
+        foreach ($exception->getTrace() as $frame) {
+            // Do not stringify arbitrary objects (they may have their own state).
+            foreach ($frame['args'] ?? [] as $argument) {
+                if (is_string($argument)) {
+                    check(!str_contains($argument, 'fixture-secret'), 'no secret string in trace arguments');
+                } elseif (is_array($argument)) {
+                    check(!in_array('fixture-secret-context', $argument, true), 'no context in trace arguments');
+                }
+            }
+        }
         return;
     }
     throw new RuntimeException('Expected estimator failure.');
@@ -63,6 +73,8 @@ if (!function_exists('mb_internal_encoding')) {
     {
         return 'UTF-8';
     }
+} else {
+    mb_internal_encoding('UTF-8');
 }
 
 $estimator = new ZxcvbnPasswordStrengthEstimator();

@@ -58,3 +58,19 @@ it('does not turn an unavailable source into a negative answer or leak the upstr
     expect(fn () => new CompositePasswordBlocklist([]))->toThrow(\InvalidArgumentException::class)
         ->and(fn () => new CompositePasswordBlocklist([new \stdClass()]))->toThrow(\InvalidArgumentException::class);
 });
+
+it('snapshots a one-shot iterable and the composite source list', function (): void {
+    $entries = (static function (): \Generator {
+        yield 'duplicate' => 'one';
+        yield 'duplicate' => 'two';
+    })();
+    $list = new ArrayPasswordBlocklist($entries);
+    expect($list->contains('one'))->toBeTrue()->and($list->contains('two'))->toBeTrue();
+
+    $source = $list;
+    $composite = new CompositePasswordBlocklist([&$source]);
+    $source = new ArrayPasswordBlocklist(['three']);
+    expect($composite->contains('one'))->toBeTrue()
+        ->and($composite->contains('two'))->toBeTrue()
+        ->and($composite->contains('three'))->toBeFalse();
+});

@@ -40,3 +40,12 @@ it('rejects invalid or biased alphabets', function (string $alphabet): void {
 it('rejects unsupported lengths before generating', function (int $length): void {
     expect(fn () => (new PasswordGenerator())->generate($length))->toThrow(\InvalidArgumentException::class);
 })->with([PHP_INT_MIN, -1, 0, 1025, PHP_INT_MAX]);
+
+it('uses the two-character lower alphabet bound without testing randomness statistically', function (): void {
+    $generator = new PasswordGenerator('01');
+    foreach ([1, 2, 1024, 1] as $length) {
+        $password = $generator->generate($length);
+        expect(strlen($password))->toBe($length)
+            ->and(strspn($password, '01'))->toBe($length);
+    }
+});
