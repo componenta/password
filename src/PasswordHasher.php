@@ -76,7 +76,8 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
         }
 
         // Verification is governed by the stored hash, not the configured new-hash algorithm.
-        if (preg_match('/\A\$2[abxy]\$/', $hash) === 1) {
+        if (str_starts_with($hash, '$2a$') || str_starts_with($hash, '$2b$')
+            || str_starts_with($hash, '$2x$') || str_starts_with($hash, '$2y$')) {
             // Historical bcrypt variants may not be recognized by password_get_info().
             if (strlen($password) > 72 || str_contains($password, "\0")) {
                 return false;

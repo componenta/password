@@ -23,10 +23,17 @@ final readonly class PasswordGenerator implements PasswordGeneratorInterface
     {
         $length = strlen($alphabet);
 
-        if ($length < 2 || $length > 95
-            || preg_match('/\A[\x20-\x7E]+\z/', $alphabet) !== 1
-            || count(array_unique(str_split($alphabet), SORT_STRING)) !== $length) {
+        if ($length < 2 || $length > 95) {
             throw new InvalidArgumentException('Password alphabet must contain 2 to 95 unique printable ASCII characters.');
+        }
+
+        $seen = [];
+        for ($i = 0; $i < $length; ++$i) {
+            $byte = ord($alphabet[$i]);
+            if ($byte < 32 || $byte > 126 || isset($seen[$byte])) {
+                throw new InvalidArgumentException('Password alphabet must contain 2 to 95 unique printable ASCII characters.');
+            }
+            $seen[$byte] = true;
         }
 
         $this->randomizer = new Randomizer(new Secure());

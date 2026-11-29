@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Stdlib\Internal;
 
 use InvalidArgumentException;
+use JsonException;
 use SensitiveParameter;
 
 /** @internal Shared input limits, not a public extension point. */
@@ -15,7 +16,25 @@ final class PasswordInput
      */
     public static function length(#[SensitiveParameter] string $password): int|false
     {
-        return preg_match_all('/./us', $password);
+        // The native JSON encoder rejects malformed UTF-8, including overlong
+        // encodings and surrogate code points. Unlike PCRE, it does not depend
+        // on the application's regular-expression limits. Do not change the
+        // caller's json_last_error() state.
+        try {
+            json_encode($password, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return false;
+        }
+
+        // A valid UTF-8 string has exactly one leading byte per code point.
+        $length = strlen($password);
+        foreach (count_chars($password, 1) as $byte => $count) {
+            if ($byte >= 0x80 && $byte <= 0xbf) {
+                $length -= $count;
+            }
+        }
+
+        return $length;
     }
 
     /**
