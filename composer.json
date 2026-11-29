@@ -1,12 +1,13 @@
 {
     "name": "componenta/password",
-    "description": "Password hashing contract and default implementation",
+    "description": "Password hashing, verification, secure generation and password policy validation",
     "type": "library",
     "license": "MIT",
     "require": {
         "php": "^8.4"
     },
     "require-dev": {
+        "bjeavons/zxcvbn-php": "^1.4.2",
         "pestphp/pest": "^4.0",
         "phpunit/phpunit": "^12.0"
     },
@@ -26,5 +27,14 @@
             "pestphp/pest-plugin": true
         }
     },
-    "minimum-stability": "stable"
+    "minimum-stability": "stable",
+    "suggest": {
+        "bjeavons/zxcvbn-php": "Required for the optional ZxcvbnPasswordStrengthEstimator (^1.4.2)."
+    },
+    "scripts": {
+        "test": "@php vendor/bin/pest",
+        "check": [
+            "@test"
+        ]
+    }
 }
