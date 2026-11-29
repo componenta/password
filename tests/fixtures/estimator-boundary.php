@@ -82,16 +82,20 @@ $password = 'fixture-secret-password';
 $term = 'fixture-secret-context';
 $context = [&$term];
 $seen = 0;
-$previous = set_error_handler(static function () use (&$seen): bool {
+$callerHandler = static function () use (&$seen): bool {
     ++$seen;
     return true;
-});
+};
+set_error_handler($callerHandler);
 
 try {
     foreach ([0, 1, 2, 3, 4] as $score) {
         Zxcvbn::$response = ['score' => $score];
         check($estimator->estimate($password, $context) === PasswordStrength::from($score), 'exact score mapping');
         check($term === 'fixture-secret-context', 'context snapshot');
+        $active = set_error_handler(static fn (): bool => true);
+        restore_error_handler();
+        check($active === $callerHandler, 'handler restored after success');
     }
 
     foreach ([[], ['score' => '4'], ['score' => -1], ['score' => 5]] as $response) {
@@ -100,9 +104,12 @@ try {
     }
 
     Zxcvbn::$response = ['score' => 4];
-    foreach (['throw', 'warn', 'notice'] as $mode) {
+    foreach (['throw', 'warn', 'notice', 'deprecated', 'suppressed'] as $mode) {
         Zxcvbn::$mode = $mode;
         expectFailure(static fn () => $estimator->estimate($password, $context));
+        $active = set_error_handler(static fn (): bool => true);
+        restore_error_handler();
+        check($active === $callerHandler, 'handler restored after failure');
     }
 
     check($seen === 0, 'upstream warning was not forwarded');

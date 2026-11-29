@@ -21,6 +21,12 @@ final class Zxcvbn
         if (self::$mode === 'notice') {
             trigger_error(implode('', $context), E_USER_NOTICE);
         }
+        if (self::$mode === 'deprecated') {
+            trigger_error($password, E_USER_DEPRECATED);
+        }
+        if (self::$mode === 'suppressed') {
+            @trigger_error($password, E_USER_WARNING);
+        }
         $context[0] = 'changed';
         return self::$response;
     }

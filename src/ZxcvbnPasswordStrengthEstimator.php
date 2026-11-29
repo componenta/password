@@ -56,14 +56,14 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             throw new PasswordStrengthEstimationException('The estimator requires UTF-8 mbstring encoding.');
         }
 
-        // A warning/notice from the upstream matcher can mean that it skipped
-        // part of the analysis. Fail closed instead of returning a partial score.
+        // Any catchable diagnostic from upstream may contain secret input or
+        // indicate incomplete analysis. Do not forward it or return a partial score.
         // The call is synchronous; restore the caller's error handler on every path.
         set_error_handler(
             static function (int $severity, #[SensitiveParameter] string $message): never {
                 throw new PasswordStrengthEstimationException('Password strength estimation failed.');
             },
-            E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE,
+            E_ALL,
         );
 
         try {
