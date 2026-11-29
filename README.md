@@ -1,8 +1,6 @@
 # Componenta Password
 
-Password hashing and password verification contracts backed by PHP's native password API.
-
-Use this package when application code should depend on small password abstractions instead of calling `password_hash()` and `password_verify()` directly.
+Small, independent contracts for password generation, validation, hashing, verification and rehash decisions. PHP 8.4 or newer. The core has no third-party runtime dependencies.
 
 ## Installation
 
@@ -10,72 +8,117 @@ Use this package when application code should depend on small password abstracti
 composer require componenta/password
 ```
 
-## Usage
+To use the optional zxcvbn estimator:
 
-```php
-use Componenta\Stdlib\PasswordHasher;
-
-$hasher = new PasswordHasher(options: ['cost' => 12]);
-
-$hash = $hasher->hash('secret');
-
-$hasher->verify('secret', $hash); // true
-$hasher->needsRehash($hash);      // false when algorithm/options still match
+```bash
+composer require bjeavons/zxcvbn-php:^1.4.2
 ```
 
-`PasswordHasher` exposes its configuration as read-only public state:
+## Public API
+
+All types below are in `Componenta\Stdlib` unless indicated otherwise.
+
+### PasswordGenerator
+
+| Signature | Contract |
+| --- | --- |
+| `__construct(string $alphabet = self::ALPHANUMERIC)` | Takes 2–95 unique printable ASCII characters (space allowed). Rejects duplicate, non-ASCII or control characters. |
+| `generate(int $length = 24): string` | Selects exactly 1–1024 characters independently and uniformly with PHP's secure random engine. Throws for unsupported lengths; native RNG failures propagate. |
+
+`PasswordGeneratorInterface` exposes only `generate()`. The default alphabet has 62 letters and digits. Append the disjoint `PasswordGenerator::SYMBOLS` constant if special characters are wanted. Inclusion of every character class is not guaranteed.
 
 ```php
-$hasher->algorithm; // PASSWORD_BCRYPT by default
-$hasher->options;   // options passed to password_hash()
+use Componenta\Stdlib\PasswordGenerator;
 
-$argon = $hasher->withAlgorithm(PASSWORD_ARGON2ID);
-$stronger = $hasher->withOptions(['cost' => 13]);
+$generator = new PasswordGenerator(
+    PasswordGenerator::ALPHANUMERIC . PasswordGenerator::SYMBOLS,
+);
+$password = $generator->generate(24);
 ```
 
-`withAlgorithm()` and `withOptions()` return new immutable instances. Changing the algorithm resets its options; supply new options with `withOptions()`. The constructor validates the supported algorithm and option names.
+The default alphabet and length provide approximately 143 bits of uniform random input; shorter lengths or restricted alphabets may be unsuitable. Choose a trusted generation length compatible with the application's policy and hashing algorithm. Generated passwords are not automatically validated or guaranteed to be absent from a blocklist. Do not log or expose them. For opaque tokens, use `componenta/random-token` instead.
 
-## Contracts
+### PasswordPolicy
 
-`PasswordHasherInterface` is intentionally limited to creating hashes:
+| Constructor parameter | Default | Meaning |
+| --- | --- | --- |
+| `int $minLength` | 15 | Inclusive minimum Unicode code-point count. |
+| `int $maxLength` | 128 | Inclusive maximum code-point count. |
+| `int $maxBytes` | 512 | Inclusive maximum size in bytes. |
+| `?PasswordStrength $minimumStrength` | null | Optional inclusive strength threshold. |
+
+The immutable policy enforces 1 <= minLength <= maxLength <= 128 and maxLength <= maxBytes <= 512. Invalid configurations throw InvalidArgumentException. These upper bounds are library resource limits, not NIST-mandated values. For mandatory MFA, the application may set the minimum to 8. For bcrypt, explicitly configure maxLength and maxBytes to 72. Bcrypt cannot support 64 arbitrary Unicode code points; prefer Argon2id for new systems.
+
+### PasswordValidator
+
+| Signature | Contract |
+| --- | --- |
+| `__construct(PasswordBlocklistInterface $blocklist, PasswordPolicy $policy = new PasswordPolicy(), ?PasswordStrengthEstimatorInterface $estimator = null)` | Requires an explicit blocklist. A strength threshold requires an estimator. |
+| `validate(string $password, array $context = []): PasswordValidationResult` | Checks a proposed password without transforming, truncating or retaining it. Returns the first rejection or an accepted result. |
+
+The validator first validates the context (a list of at most 64 UTF-8 strings, at most 512 bytes each and 4096 bytes combined, no NUL; invalid context throws InvalidArgumentException). It then checks password byte length, NUL, UTF-8 validity, minimum and maximum code-point lengths, exact whole-password context and blocklist matches, and finally optional strength estimation. Rejected inputs do not reach later dependencies. Context terms should include relevant service/user values and derivatives, never unrelated private information.
+
+`PasswordValidationResult` exposes immutable `violations: list<PasswordViolation>` and `strength: ?PasswordStrength`. `isValid(): bool` is true only when the violation list is empty. The default validator returns at most one violation: `TooManyBytes`, `ContainsNullByte`, `InvalidEncoding`, `TooShort`, `TooLong`, `Blocklisted`, or `InsufficientStrength`. The strength is null if not evaluated. No raw password or context is included in the result.
 
 ```php
-interface PasswordHasherInterface
-{
-    public function hash(string $password): string;
-}
+use Componenta\Stdlib\ArrayPasswordBlocklist;
+use Componenta\Stdlib\PasswordPolicy;
+use Componenta\Stdlib\PasswordStrength;
+use Componenta\Stdlib\PasswordValidator;
+use Componenta\Stdlib\ZxcvbnPasswordStrengthEstimator;
+
+$validator = new PasswordValidator(
+    blocklist: new ArrayPasswordBlocklist($knownForbiddenPasswords),
+    policy: new PasswordPolicy(minimumStrength: PasswordStrength::Strong),
+    estimator: new ZxcvbnPasswordStrengthEstimator(),
+);
+$result = $validator->validate($password, [$username, $email]);
 ```
 
-`PasswordVerifierInterface` is intentionally limited to checking hashes:
+The application must supply a maintained blocklist of common, expected and compromised passwords. A small example or empty list does not satisfy that requirement. The package does not ship a breach database or contact a remote service. Provider failures throw exceptions rather than accepting an unchecked password. Apply the policy when establishing or changing a password, not when verifying an existing login.
 
-```php
-interface PasswordVerifierInterface
-{
-    public function verify(string $password, string $hash): bool;
-}
+### Blocklists
+
+| Signature | Contract |
+| --- | --- |
+| `PasswordBlocklistInterface::contains(string $password): bool` | Checks the entire password; false means a completed lookup with no match. |
+| `ArrayPasswordBlocklist::__construct(iterable $passwords)` | Snapshots string entries and compares exact bytes; case-sensitive, no normalization or numeric coercion. |
+| `CompositePasswordBlocklist::__construct(iterable $blocklists)` | Snapshots one or more sources, checks in insertion order, returns true as soon as any source matches. If no source matches and any fails, throws. |
+
+Implementations may use local dictionaries or breach data. Implementations of the contract must raise `Exception\PasswordBlocklistExceptionInterface` for lookup failures and must not disclose passwords. The supplied composite and validator report sanitized `Exception\PasswordBlocklistException` failures without chaining secret-bearing exceptions.
+
+### Strength estimation
+
+| Signature | Contract |
+| --- | --- |
+| `PasswordStrengthEstimatorInterface::estimate(string $password, array $context = []): PasswordStrength` | Returns a heuristic guessability rating. |
+| `ZxcvbnPasswordStrengthEstimator::__construct()` | Requires the optional bjeavons/zxcvbn-php package. |
+| `ZxcvbnPasswordStrengthEstimator::estimate(string $password, array $context = []): PasswordStrength` | Uses zxcvbn score 0–4, requires UTF-8 mbstring encoding, accepts at most 128 Unicode code points and 512 bytes; invalid input throws. Empty password scores VeryWeak. |
+
+`PasswordStrength` has five ordered integer-backed cases: VeryWeak (0), Weak (1), Medium (2), Strong (3), VeryStrong (4). The estimator creates a fresh upstream engine per call, because the upstream scorer retains its input in instance state. The adapter returns only the enum, not the original password, matches or feedback. Errors are sanitized as `Exception\PasswordStrengthEstimationException`. Estimator implementations declare `Exception\PasswordStrengthEstimationExceptionInterface` for estimation failures.
+
+Scores are approximate, depend on language/dictionaries and attacker assumptions, and cannot prove a password is safe. For multilingual applications use appropriate dictionaries. Estimation can be computationally expensive; rate-limit requests and measure worst-case inputs. No silent truncation or fallback scoring is performed.
+
+### Hashing and verification
+
+| Signature | Contract |
+| --- | --- |
+| `PasswordHasherInterface::hash(string $password): string` | Creates a hash of the exact password. |
+| `PasswordVerifierInterface::verify(string $password, string $hash): bool` | Verifies the exact password against the stored hash. |
+| `PasswordRehashDeciderInterface::needsRehash(string $hash): bool` | Determines whether the hash needs replacement. |
+| `PasswordHasher::__construct(string $algorithm = PASSWORD_BCRYPT, array $options = [])` | Validates supported algorithm and options; snapshots configuration. |
+| `PasswordHasher::withAlgorithm(string $algorithm): self` | Returns a new immutable instance; changing algorithm resets options. |
+| `PasswordHasher::withOptions(array $options): self` | Returns a new immutable instance with the requested options. |
+
+`PasswordHasher` implements all three hashing-related interfaces and exposes readonly algorithm and options. It uses PHP's native password API. Argon2id is preferred for new deployments where available; bcrypt remains the explicit default for compatibility. Bcrypt passwords longer than 72 bytes or containing NUL are rejected by hashing and verification, not truncated. Use a trusted reset flow for existing incompatible passwords. Argon2 bounds account for effective default options; the sodium provider does not accept explicit threads. Operational resource limits still apply.
+
+Neither validation nor hashing performs Unicode normalization. If the application uses NFC, normalize consistently before validation, hashing and later verification, and plan migration for existing credentials. Never normalize only at validation. All secret arguments in the supplied public methods are marked SensitiveParameter; callers and custom implementations must also avoid logging secrets.
+
+## Development
+
+```bash
+composer install
+composer check
 ```
 
-Depend on only the operation a service actually needs. A password reset handler usually needs `PasswordHasherInterface`; an identity confirmation policy usually needs `PasswordVerifierInterface`.
-
-The default `PasswordHasher` implements both interfaces and additionally exposes `needsRehash(string $hash): bool` so applications can migrate stored hashes when algorithm options change.
-
-## Configuration
-
-The constructor accepts:
-
-- `algorithm`: passed to PHP's password API.
-- `options`: passed to `password_hash()` and `password_needs_rehash()`.
-
-Keep policy decisions such as minimum password length and breach checks in validation/application code. This package only hashes and verifies already accepted password strings.
-
-## Related Packages
-
-| Package | Why it matters here |
-|---|---|
-| `componenta/auth` | Uses the password contracts in password-login and reset flows. |
-| `componenta/validation` | Validates password length and complexity before hashing. |
-| `componenta/di` | Can bind `PasswordHasherInterface` and `PasswordVerifierInterface` in the application container. |
-
-For new deployments prefer Argon2id where available. Bcrypt remains the explicit default for compatibility, but passwords over 72 bytes or containing NUL are rejected by hashing and verification. Existing users with longer bcrypt passwords need a trusted password-reset flow; silently truncating them is not safe. `PasswordRehashDeciderInterface` exposes the rehash decision independently of hashing and verification.
-
-Configuration is snapshotted by value, including referenced array entries. Argon2 bounds are checked against effective defaults; the sodium provider does not support explicit `threads`. Provider-specific constraints and operational resource limits still apply.
+The Pest suite includes the real optional estimator as a development dependency. For security guidance see [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) and [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). A library alone does not make an authentication system compliant.

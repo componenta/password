@@ -32,7 +32,7 @@
         "bjeavons/zxcvbn-php": "Required for the optional ZxcvbnPasswordStrengthEstimator (^1.4.2)."
     },
     "scripts": {
-        "test": "@php vendor/bin/pest",
+        "test": "@php vendor/bin/pest tests",
         "check": [
             "@test"
         ]
