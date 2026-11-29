@@ -16,8 +16,17 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
     /** @throws PasswordStrengthEstimationException */
     public function __construct()
     {
-        if (!class_exists(Zxcvbn::class)) {
+        try {
+            $available = class_exists(Zxcvbn::class);
+        } catch (Throwable) {
+            throw new PasswordStrengthEstimationException('Could not load the password strength estimator.');
+        }
+
+        if (!$available) {
             throw new PasswordStrengthEstimationException('Install bjeavons/zxcvbn-php ^1.4.2 to use this estimator.');
+        }
+        if (!function_exists('mb_internal_encoding')) {
+            throw new PasswordStrengthEstimationException('The estimator requires mbstring or its compatible polyfill.');
         }
     }
 
@@ -30,7 +39,7 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
         #[SensitiveParameter] string $password,
         #[SensitiveParameter] array $context = [],
     ): PasswordStrength {
-        PasswordInput::assertContext($context);
+        $context = PasswordInput::snapshotContext($context);
 
         if (strlen($password) > 512 || str_contains($password, "\0")
             || ($length = PasswordInput::length($password)) === false || $length > 128) {
@@ -47,6 +56,16 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             throw new PasswordStrengthEstimationException('The estimator requires UTF-8 mbstring encoding.');
         }
 
+        // A warning/notice from the upstream matcher can mean that it skipped
+        // part of the analysis. Fail closed instead of returning a partial score.
+        // The call is synchronous; restore the caller's error handler on every path.
+        set_error_handler(
+            static function (int $severity, #[SensitiveParameter] string $message): never {
+                throw new PasswordStrengthEstimationException('Password strength estimation failed.');
+            },
+            E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE,
+        );
+
         try {
             // Upstream Scorer keeps the password and match objects as state.
             // Use a new engine per call; never keep it or its result on this service.
@@ -57,6 +76,8 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             }
         } catch (Throwable) {
             // The original exception/trace can contain password or context.
+        } finally {
+            restore_error_handler();
         }
 
         throw new PasswordStrengthEstimationException('Password strength estimation failed.');

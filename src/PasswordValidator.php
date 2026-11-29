@@ -34,7 +34,7 @@ final readonly class PasswordValidator implements PasswordValidatorInterface
         #[SensitiveParameter] string $password,
         #[SensitiveParameter] array $context = [],
     ): PasswordValidationResult {
-        PasswordInput::assertContext($context);
+        $context = PasswordInput::snapshotContext($context);
 
         if (strlen($password) > $this->policy->maxBytes) {
             return new PasswordValidationResult([PasswordViolation::TooManyBytes]);

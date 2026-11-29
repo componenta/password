@@ -32,3 +32,40 @@ it('supports Unicode and rejects invalid input without truncation', function ():
     }
     expect(fn () => $estimator->estimate('valid', [false]))->toThrow(\InvalidArgumentException::class);
 });
+
+it('reports unsupported mbstring encoding without changing it', function (): void {
+    $previous = mb_internal_encoding();
+    mb_internal_encoding('ISO-8859-1');
+    try {
+        expect(fn () => (new ZxcvbnPasswordStrengthEstimator())->estimate('fixture password'))
+            ->toThrow(\Componenta\Stdlib\Exception\PasswordStrengthEstimationException::class);
+        expect(mb_internal_encoding())->toBe('ISO-8859-1');
+    } finally {
+        mb_internal_encoding($previous);
+    }
+});
+
+it('maps upstream scores without inventing a rating for Unicode input', function (string $password): void {
+    $upstream = (new \ZxcvbnPhp\Zxcvbn())->passwordStrength($password, ['fixture']);
+    expect((new ZxcvbnPasswordStrengthEstimator())->estimate($password, ['fixture']))
+        ->toBe(PasswordStrength::from($upstream['score']));
+})->with(['пароль для теста', '🙂🔑🧪', 'éclair et café', "e\u{0301} example"]);
+
+it('isolates optional dependency and failure paths from the real vendor autoloader', function (): void {
+    $process = proc_open(
+        [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', __DIR__ . '/fixtures/estimator-boundary.php'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    expect($process)->not->toBeFalse();
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($process);
+
+    expect($status)->toBe(0, $stderr)
+        ->and($stdout)->toBe("estimator boundary checks passed\n")
+        ->and($stderr)->toBe('');
+});

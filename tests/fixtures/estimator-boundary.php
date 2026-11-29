@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+// Standalone test fixture: deliberately does not load Composer or the real vendor.
+use Componenta\Stdlib\Exception\PasswordStrengthEstimationException;
+use Componenta\Stdlib\Exception\PasswordStrengthEstimationExceptionInterface;
+use Componenta\Stdlib\PasswordStrength;
+use Componenta\Stdlib\ZxcvbnPasswordStrengthEstimator;
+use ZxcvbnPhp\Zxcvbn;
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Componenta\\Stdlib\\';
+    if (str_starts_with($class, $prefix)) {
+        require dirname(__DIR__, 2) . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+    }
+});
+
+function check(bool $condition, string $label): void
+{
+    if (!$condition) {
+        throw new RuntimeException('Failed: ' . $label);
+    }
+}
+
+function expectFailure(callable $operation): void
+{
+    try {
+        $operation();
+    } catch (PasswordStrengthEstimationExceptionInterface $exception) {
+        check($exception instanceof PasswordStrengthEstimationException, 'concrete sanitized exception');
+        check($exception->getPrevious() === null, 'no upstream exception');
+        check(!str_contains((string) $exception, 'fixture-secret'), 'no password or context in error');
+        return;
+    }
+    throw new RuntimeException('Expected estimator failure.');
+}
+
+check(!class_exists(Zxcvbn::class), 'vendor is absent');
+expectFailure(static fn () => new ZxcvbnPasswordStrengthEstimator());
+
+// Deliberate upstream autoload failure must not leak the underlying error.
+$brokenAutoloader = static function (string $class): void {
+    if ($class === Zxcvbn::class) {
+        throw new RuntimeException('fixture-secret');
+    }
+};
+spl_autoload_register($brokenAutoloader);
+try {
+    expectFailure(static fn () => new ZxcvbnPasswordStrengthEstimator());
+} finally {
+    spl_autoload_unregister($brokenAutoloader);
+}
+
+require __DIR__ . '/FakeZxcvbn.php';
+
+if (!function_exists('mb_internal_encoding')) {
+    expectFailure(static fn () => new ZxcvbnPasswordStrengthEstimator());
+
+    // Only the adapter boundary is tested here. The real upstream integration
+    // is tested separately by Pest with the actual Composer dependency.
+    function mb_internal_encoding(): string
+    {
+        return 'UTF-8';
+    }
+}
+
+$estimator = new ZxcvbnPasswordStrengthEstimator();
+$password = 'fixture-secret-password';
+$term = 'fixture-secret-context';
+$context = [&$term];
+$seen = 0;
+$previous = set_error_handler(static function () use (&$seen): bool {
+    ++$seen;
+    return true;
+});
+
+try {
+    foreach ([0, 1, 2, 3, 4] as $score) {
+        Zxcvbn::$response = ['score' => $score];
+        check($estimator->estimate($password, $context) === PasswordStrength::from($score), 'exact score mapping');
+        check($term === 'fixture-secret-context', 'context snapshot');
+    }
+
+    foreach ([[], ['score' => '4'], ['score' => -1], ['score' => 5]] as $response) {
+        Zxcvbn::$response = $response;
+        expectFailure(static fn () => $estimator->estimate($password, $context));
+    }
+
+    Zxcvbn::$response = ['score' => 4];
+    foreach (['throw', 'warn', 'notice'] as $mode) {
+        Zxcvbn::$mode = $mode;
+        expectFailure(static fn () => $estimator->estimate($password, $context));
+    }
+
+    check($seen === 0, 'upstream warning was not forwarded');
+    trigger_error('caller-warning', E_USER_WARNING);
+    check($seen === 1, 'caller error handler restored');
+} finally {
+    restore_error_handler();
+}
+
+echo "estimator boundary checks passed\n";

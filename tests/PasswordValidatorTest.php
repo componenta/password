@@ -143,3 +143,37 @@ it('enforces bcrypt byte limits and integrates with existing hashing contracts',
     expect($validator->validate(str_repeat('a', 73))->violations)->toBe([PasswordViolation::TooManyBytes]);
     expect($validator->validate(str_repeat('я', 37))->violations)->toBe([PasswordViolation::TooManyBytes]);
 });
+
+it('snapshots referenced context values before invoking dependencies', function (): void {
+    $term = 'original-context';
+    $context = [&$term];
+    $changeContext = static function () use (&$term): void {
+        $term = "invalid\0context";
+    };
+
+    $blocklist = new class($changeContext) implements PasswordBlocklistInterface {
+        public function __construct(private \Closure $changeContext) {}
+
+        public function contains(#[\SensitiveParameter] string $password): bool
+        {
+            ($this->changeContext)();
+            return false;
+        }
+    };
+
+    $estimator = new class implements PasswordStrengthEstimatorInterface {
+        public array $received = [];
+
+        public function estimate(#[\SensitiveParameter] string $password, #[\SensitiveParameter] array $context = []): PasswordStrength
+        {
+            $this->received = $context;
+            $context[0] = 'estimator-mutation';
+            return PasswordStrength::Strong;
+        }
+    };
+
+    $result = (new PasswordValidator($blocklist, estimator: $estimator))->validate('test password of adequate length', $context);
+    expect($result->isValid())->toBeTrue()
+        ->and($estimator->received)->toBe(['original-context'])
+        ->and($term)->toBe("invalid\0context");
+});
