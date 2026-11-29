@@ -132,7 +132,9 @@ it('rejects NUL-bearing or malformed stored hashes', function (string $algorithm
         $this->markTestSkipped('Hash algorithm is unavailable.');
     }
 
-    $options = $algorithm === PASSWORD_BCRYPT ? ['cost' => 4] : ['memory_cost' => 8192, 'time_cost' => 1];
+    $options = $algorithm === PASSWORD_BCRYPT
+        ? ['cost' => 4]
+        : ['memory_cost' => 8192, 'time_cost' => $algorithm === 'argon2i' ? 3 : 1];
     $hasher = new PasswordHasher($algorithm, $options);
     $password = 'fixture password';
     $hash = $hasher->hash($password);
@@ -148,7 +150,7 @@ it('keeps exact binary password verification for supported Argon2 providers', fu
         $this->markTestSkipped('Hash algorithm is unavailable.');
     }
 
-    $hasher = new PasswordHasher($algorithm, ['memory_cost' => 8192, 'time_cost' => 1]);
+    $hasher = new PasswordHasher($algorithm, ['memory_cost' => 8192, 'time_cost' => $algorithm === 'argon2i' ? 3 : 1]);
     $password = "prefix\0suffix";
     $hash = $hasher->hash($password);
 
@@ -156,3 +158,22 @@ it('keeps exact binary password verification for supported Argon2 providers', fu
         ->and($hasher->verify('prefix', $hash))->toBeFalse()
         ->and($hasher->verify("prefix\0other", $hash))->toBeFalse();
 })->with(['argon2i', 'argon2id']);
+
+it('validates Argon2i minimum time cost for the active native provider', function (int $time): void {
+    if (!in_array('argon2i', password_algos(), true)) {
+        $this->markTestSkipped('Argon2i is unavailable.');
+    }
+
+    $options = ['memory_cost' => 8192, 'time_cost' => $time];
+    if (PASSWORD_ARGON2_PROVIDER === 'sodium' && $time < 3) {
+        expect(fn () => new PasswordHasher('argon2i', $options))->toThrow(\InvalidArgumentException::class);
+        return;
+    }
+
+    $hasher = new PasswordHasher('argon2i', $options);
+    $password = 'fixture password';
+    $hash = $hasher->hash($password);
+    expect($hasher->verify($password, $hash))->toBeTrue()
+        ->and(password_get_info($hash)['options']['time_cost'])->toBe($time)
+        ->and($hasher->needsRehash($hash))->toBeFalse();
+})->with([1, 2, 3]);

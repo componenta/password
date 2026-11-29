@@ -42,9 +42,13 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
             $time = $snapshot['time_cost'] ?? PASSWORD_ARGON2_DEFAULT_TIME_COST;
             $threads = $snapshot['threads'] ?? PASSWORD_ARGON2_DEFAULT_THREADS;
 
-            if (defined('PASSWORD_ARGON2_PROVIDER') && PASSWORD_ARGON2_PROVIDER === 'sodium'
-                && isset($snapshot['threads'])) {
-                throw new InvalidArgumentException('The sodium Argon2 provider does not support the threads option.');
+            if (defined('PASSWORD_ARGON2_PROVIDER') && PASSWORD_ARGON2_PROVIDER === 'sodium') {
+                if (isset($snapshot['threads'])) {
+                    throw new InvalidArgumentException('The sodium Argon2 provider does not support the threads option.');
+                }
+                if ($algorithm === 'argon2i' && $time < 3) {
+                    throw new InvalidArgumentException('The sodium Argon2i provider requires a time cost of at least 3.');
+                }
             }
 
             if ($threads > 0xffffff || $time > 0xffffffff || $memory > 0xffffffff
