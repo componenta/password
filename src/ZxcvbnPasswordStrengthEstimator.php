@@ -25,7 +25,7 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
         if (!$available) {
             throw new PasswordStrengthEstimationException('Install bjeavons/zxcvbn-php ^1.4.2 to use this estimator.');
         }
-        if (!function_exists('mb_internal_encoding')) {
+        if (!function_exists('mb_internal_encoding') || !function_exists('mb_detect_order')) {
             throw new PasswordStrengthEstimationException('The estimator requires mbstring or its compatible polyfill.');
         }
     }
@@ -50,12 +50,6 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             return PasswordStrength::VeryWeak;
         }
 
-        // Upstream uses mb_* functions without explicit encodings. Do not mutate
-        // global encoding or silently compute an estimate with a different encoding.
-        if (strtoupper(mb_internal_encoding()) !== 'UTF-8') {
-            throw new PasswordStrengthEstimationException('The estimator requires UTF-8 mbstring encoding.');
-        }
-
         // Any catchable diagnostic from upstream may contain secret input or
         // indicate incomplete analysis. Do not forward it or return a partial score.
         // The call is synchronous; restore the caller's error handler on every path.
@@ -67,19 +61,51 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
         );
 
         try {
-            // Upstream Scorer keeps the password and match objects as state.
-            // Use a new engine per call; never keep it or its result on this service.
-            $result = (new Zxcvbn())->passwordStrength($password, $context);
-            $score = $result['score'] ?? null;
-            if (is_int($score) && ($strength = PasswordStrength::tryFrom($score)) !== null) {
-                return $strength;
+            self::assertEnvironment();
+
+            try {
+                // Upstream Scorer keeps the password and match objects as state.
+                // Use a new engine per call; never keep it or its result on this service.
+                $result = (new Zxcvbn())->passwordStrength($password, $context);
+                $score = $result['score'] ?? null;
+                if (is_int($score) && ($strength = PasswordStrength::tryFrom($score)) !== null) {
+                    return $strength;
+                }
+            } catch (Throwable) {
+                // The original exception/trace can contain password or context.
             }
-        } catch (Throwable) {
-            // The original exception/trace can contain password or context.
+
+            throw new PasswordStrengthEstimationException('Password strength estimation failed.');
         } finally {
             restore_error_handler();
         }
+    }
 
-        throw new PasswordStrengthEstimationException('Password strength estimation failed.');
+    private static function assertEnvironment(): void
+    {
+        // Upstream uses implicit mbstring encoding and auto-detection in its
+        // reverse dictionary matcher. Do not change the application's settings.
+        if (!in_array(strtoupper(mb_internal_encoding()), ['UTF-8', 'UTF8'], true)) {
+            throw new PasswordStrengthEstimationException('The estimator requires UTF-8 mbstring encoding.');
+        }
+
+        $order = mb_detect_order();
+        if (!is_array($order) || $order === []) {
+            throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
+        }
+        foreach ($order as $encoding) {
+            if (!in_array(strtoupper($encoding), ['ASCII', 'UTF-8', 'UTF8'], true)) {
+                throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
+            }
+        }
+
+        // Some upstream matchers conflate PCRE errors with no matches. Require
+        // at least PHP's default limits rather than silently using reduced limits.
+        $backtrack = ini_get('pcre.backtrack_limit');
+        $recursion = ini_get('pcre.recursion_limit');
+        if ($backtrack === false || $recursion === false
+            || ini_parse_quantity($backtrack) < 1000000 || ini_parse_quantity($recursion) < 100000) {
+            throw new PasswordStrengthEstimationException('The estimator requires at least the default PHP PCRE limits.');
+        }
     }
 }

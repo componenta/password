@@ -9,9 +9,11 @@ final class Zxcvbn
 {
     public static array $response = ['score' => 0];
     public static string $mode = 'return';
+    public static int $calls = 0;
 
     public function passwordStrength(string $password, array $context): array
     {
+        ++self::$calls;
         if (self::$mode === 'throw') {
             throw new \RuntimeException($password . implode('', $context));
         }

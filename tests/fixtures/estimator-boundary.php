@@ -77,6 +77,23 @@ if (!function_exists('mb_internal_encoding')) {
     mb_internal_encoding('UTF-8');
 }
 
+if (!function_exists('mb_detect_order')) {
+    function mb_detect_order(?array $order = null): array|bool
+    {
+        static $current = ['ASCII', 'UTF-8'];
+        if ($order === null) {
+            return $current;
+        }
+        $current = $order;
+        return true;
+    }
+}
+
+// This subprocess owns its configuration; establish a supported baseline.
+mb_detect_order(['ASCII', 'UTF-8']);
+ini_set('pcre.backtrack_limit', '1000000');
+ini_set('pcre.recursion_limit', '100000');
+
 $estimator = new ZxcvbnPasswordStrengthEstimator();
 $password = 'fixture-secret-password';
 $term = 'fixture-secret-context';
@@ -111,6 +128,51 @@ try {
         restore_error_handler();
         check($active === $callerHandler, 'handler restored after failure');
     }
+
+    Zxcvbn::$mode = 'return';
+    $calls = Zxcvbn::$calls;
+    $previousJit = ini_set('pcre.jit', '0');
+    $previousBacktrack = ini_set('pcre.backtrack_limit', '50');
+    try {
+        // The real repeat matcher uses this regex. PCRE can fail without a
+        // warning while a subsequent simple regex succeeds and clears the error.
+        $repeated = str_repeat('abcdeFGH12', 12);
+        check(preg_match_all('/(.+)\\1+/u', $repeated, $matches) === false, 'repeat match exceeds reduced PCRE limit');
+        check(preg_last_error() === PREG_BACKTRACK_LIMIT_ERROR, 'repeat match PCRE error');
+        check(preg_match('//u', $repeated) === 1 && preg_last_error() === PREG_NO_ERROR, 'later regex hides the failure');
+        expectFailure(static fn () => $estimator->estimate($repeated, $context));
+        check(Zxcvbn::$calls === $calls, 'unsafe PCRE configuration is rejected before vendor invocation');
+        check(ini_get('pcre.backtrack_limit') === '50', 'backtrack limit unchanged');
+        check($estimator->estimate('') === PasswordStrength::VeryWeak, 'empty input needs no vendor invocation');
+    } finally {
+        ini_set('pcre.backtrack_limit', $previousBacktrack);
+        ini_set('pcre.jit', $previousJit);
+    }
+
+    $previousRecursion = ini_set('pcre.recursion_limit', '99999');
+    try {
+        expectFailure(static fn () => $estimator->estimate($password, $context));
+        check(Zxcvbn::$calls === $calls, 'reduced recursion limit rejected before vendor invocation');
+        check(ini_get('pcre.recursion_limit') === '99999', 'recursion limit unchanged');
+    } finally {
+        ini_set('pcre.recursion_limit', $previousRecursion);
+    }
+
+    $previousOrder = mb_detect_order();
+    mb_detect_order(['ISO-8859-1', 'UTF-8']);
+    try {
+        expectFailure(static fn () => $estimator->estimate($password, $context));
+        check(Zxcvbn::$calls === $calls, 'ambiguous detection order rejected before vendor invocation');
+        check(mb_detect_order() === ['ISO-8859-1', 'UTF-8'], 'detection order unchanged');
+    } finally {
+        mb_detect_order($previousOrder);
+    }
+
+    $active = set_error_handler(static fn (): bool => true);
+    restore_error_handler();
+    check($active === $callerHandler, 'handler restored after invalid environment');
+    check($estimator->estimate($password, $context) === PasswordStrength::VeryStrong, 'supported environment remains usable');
+    check(Zxcvbn::$calls === $calls + 1, 'vendor invoked after recovery');
 
     check($seen === 0, 'upstream warning was not forwarded');
     trigger_error('caller-warning', E_USER_WARNING);
