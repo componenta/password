@@ -30,6 +30,16 @@ $hasher = new PasswordHasher(options: ['cost' => 4]);
 $password = str_repeat('a', 72);
 $hash = $hasher->hash($password);
 
+// The hash path must also reject overlong input before native bcrypt truncates it.
+foreach ([$password . 'x', "a\0x"] as $invalidPassword) {
+    try {
+        $hasher->hash($invalidPassword);
+        throw new RuntimeException('Bcrypt accepted an invalid password.');
+    } catch (InvalidArgumentException) {
+        // Expected library-level rejection, not a native ValueError or a truncated hash.
+    }
+}
+
 foreach (['2a', '2b', '2x', '2y'] as $variant) {
     $historical = '$' . $variant . substr($hash, 3);
     check($hasher->verify($password, $historical), 'valid bcrypt password');
