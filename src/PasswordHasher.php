@@ -70,9 +70,20 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
     #[\Override]
     public function verify(#[SensitiveParameter] string $password, string $hash): bool
     {
+        // Reject malformed stored hashes before passing them to C-backed providers.
+        if (str_contains($hash, "\0")) {
+            return false;
+        }
+
         // Verification is governed by the stored hash, not the configured new-hash algorithm.
-        if (preg_match('/\A\$2[abxy]\$/', $hash) === 1
-            && (strlen($password) > 72 || str_contains($password, "\0"))) {
+        if (preg_match('/\A\$2[abxy]\$/', $hash) === 1) {
+            // Historical bcrypt variants may not be recognized by password_get_info().
+            if (strlen($password) > 72 || str_contains($password, "\0")) {
+                return false;
+            }
+        } elseif (password_get_info($hash)['algo'] === null) {
+            // password_verify() also accepts legacy crypt() formats, some of which
+            // silently truncate passwords. They are not supported by this package.
             return false;
         }
 

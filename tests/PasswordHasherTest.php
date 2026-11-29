@@ -104,3 +104,55 @@ it('bases verification on the stored hash rather than the configured algorithm',
         ->and($argon->needsRehash($argonHash))->toBeFalse()
         ->and($bcrypt->needsRehash($bcryptHash))->toBeFalse();
 });
+
+it('rejects unsupported crypt hashes even when native password_verify accepts them', function (string $salt): void {
+    $password = '12345678';
+    $hash = crypt($password, $salt);
+    // This precondition ensures the test exercises a real legacy hash rather than an error marker.
+    expect(password_verify($password, $hash))->toBeTrue();
+
+    $hasher = new PasswordHasher(options: ['cost' => 4]);
+    expect($hasher->verify($password, $hash))->toBeFalse()
+        ->and($hasher->verify($password . 'extra', $hash))->toBeFalse()
+        ->and($hasher->verify($password . "\0extra", $hash))->toBeFalse();
+})->with(['ab', '$1$abc$', '$5$rounds=1000$abc$', '$6$rounds=1000$abc$']);
+
+it('preserves historical bcrypt hash variants while enforcing their input bounds', function (string $variant): void {
+    $password = str_repeat('a', 72);
+    $hasher = new PasswordHasher(options: ['cost' => 4]);
+    $hash = '$' . $variant . substr($hasher->hash($password), 3);
+
+    expect($hasher->verify($password, $hash))->toBeTrue()
+        ->and($hasher->verify($password . 'extra', $hash))->toBeFalse()
+        ->and($hasher->verify($password . "\0extra", $hash))->toBeFalse();
+})->with(['2a', '2b', '2x', '2y']);
+
+it('rejects NUL-bearing or malformed stored hashes', function (string $algorithm): void {
+    if (!in_array($algorithm, password_algos(), true)) {
+        $this->markTestSkipped('Hash algorithm is unavailable.');
+    }
+
+    $options = $algorithm === PASSWORD_BCRYPT ? ['cost' => 4] : ['memory_cost' => 8192, 'time_cost' => 1];
+    $hasher = new PasswordHasher($algorithm, $options);
+    $password = 'fixture password';
+    $hash = $hasher->hash($password);
+
+    expect($hasher->verify($password, $hash))->toBeTrue();
+    foreach ([$hash . "\0", $hash . "\0garbage", $hash . "\n", '', 'invalid'] as $malformed) {
+        expect($hasher->verify($password, $malformed))->toBeFalse();
+    }
+})->with(['2y', 'argon2i', 'argon2id']);
+
+it('keeps exact binary password verification for supported Argon2 providers', function (string $algorithm): void {
+    if (!in_array($algorithm, password_algos(), true)) {
+        $this->markTestSkipped('Hash algorithm is unavailable.');
+    }
+
+    $hasher = new PasswordHasher($algorithm, ['memory_cost' => 8192, 'time_cost' => 1]);
+    $password = "prefix\0suffix";
+    $hash = $hasher->hash($password);
+
+    expect($hasher->verify($password, $hash))->toBeTrue()
+        ->and($hasher->verify('prefix', $hash))->toBeFalse()
+        ->and($hasher->verify("prefix\0other", $hash))->toBeFalse();
+})->with(['argon2i', 'argon2id']);
