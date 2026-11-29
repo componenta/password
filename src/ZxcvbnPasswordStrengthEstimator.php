@@ -100,12 +100,15 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
         }
 
         // Some upstream matchers conflate PCRE errors with no matches. Require
-        // at least PHP's default limits rather than silently using reduced limits.
+        // at least PHP's default limits and values representable by PCRE2's
+        // uint32_t limit setters, which otherwise truncate oversized PHP integers.
         $backtrack = ini_get('pcre.backtrack_limit');
         $recursion = ini_get('pcre.recursion_limit');
-        if ($backtrack === false || $recursion === false
-            || ini_parse_quantity($backtrack) < 1000000 || ini_parse_quantity($recursion) < 100000) {
-            throw new PasswordStrengthEstimationException('The estimator requires at least the default PHP PCRE limits.');
+        $backtrack = $backtrack === false ? 0 : ini_parse_quantity($backtrack);
+        $recursion = $recursion === false ? 0 : ini_parse_quantity($recursion);
+        if ($backtrack < 1000000 || $backtrack > 0xffffffff
+            || $recursion < 100000 || $recursion > 0xffffffff) {
+            throw new PasswordStrengthEstimationException('The estimator requires PHP PCRE limits between their defaults and 4294967295.');
         }
     }
 }

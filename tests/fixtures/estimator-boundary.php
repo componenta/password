@@ -158,6 +158,27 @@ try {
         ini_set('pcre.recursion_limit', $previousRecursion);
     }
 
+    if (PHP_INT_SIZE >= 8) {
+        $previousJit = ini_set('pcre.jit', '0');
+        try {
+            foreach (['pcre.backtrack_limit' => PREG_BACKTRACK_LIMIT_ERROR,
+                'pcre.recursion_limit' => PREG_RECURSION_LIMIT_ERROR] as $setting => $expectedError) {
+                $previousLimit = ini_set($setting, '4294967296');
+                try {
+                    check(preg_match_all('/(.+)\\1+/u', $repeated, $matches) === false, 'overflowed PCRE limit fails');
+                    check(preg_last_error() === $expectedError, 'overflowed limit error code');
+                    expectFailure(static fn () => $estimator->estimate($repeated, $context));
+                    check(Zxcvbn::$calls === $calls, 'overflowed PCRE limit rejected before vendor invocation');
+                    check(ini_get($setting) === '4294967296', 'overflowed setting unchanged');
+                } finally {
+                    ini_set($setting, $previousLimit);
+                }
+            }
+        } finally {
+            ini_set('pcre.jit', $previousJit);
+        }
+    }
+
     $previousOrder = mb_detect_order();
     mb_detect_order(['ISO-8859-1', 'UTF-8']);
     try {
