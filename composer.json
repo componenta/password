@@ -29,7 +29,6 @@
     },
     "minimum-stability": "stable",
     "suggest": {
-        "ext-mbstring": "Required only for the legacy PasswordCompositionValidator.",
         "bjeavons/zxcvbn-php": "Required for the optional ZxcvbnPasswordStrengthEstimator (^1.4.2)."
     },
     "scripts": {

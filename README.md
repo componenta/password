@@ -77,17 +77,6 @@ $result = $validator->validate($password, [$username, $email]);
 
 The application must supply a maintained blocklist of common, expected and compromised passwords. A small example or empty list does not satisfy that requirement. The package does not ship a breach database or contact a remote service. Provider failures throw exceptions rather than accepting an unchecked password. Apply the policy when establishing or changing a password, not when verifying an existing login.
 
-### PasswordCompositionValidator
-
-For compatibility with existing character-composition policies only. Requires the optional PHP `mbstring` extension; the modern password validator, generator and hasher do not require it.
-
-| Signature | Contract |
-| --- | --- |
-| `__construct(int $min = 8, int $flags = ...)` | Minimum length and bitmask of `REQUIRE_UPPER`, `REQUIRE_LOWER`, `REQUIRE_DIGIT`, `REQUIRE_SPECIAL` (all four by default). Unknown bits are ignored. |
-| `validate(string $password): array` | Returns an ordered list of `PasswordCompositionViolation` enum values; an empty list means success. Reports all failures. Uses the current mbstring encoding for length, ASCII upper/lower letters and digits, and any non-ASCII-alphanumeric byte as special. |
-
-This reproduces the existing Validation `password` rule, including accepting spaces or NUL as special characters. It is not a modern credential-acceptance policy and does not enforce a blocklist, maximum length, UTF-8 validity or hashing limits. For new passwords use `PasswordValidator` and an explicitly configured blocklist instead. No secret is returned in the result.
-
 ### Blocklists
 
 | Signature | Contract |
