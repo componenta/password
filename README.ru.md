@@ -124,3 +124,7 @@ composer check
 ```
 
 Набор тестов Pest использует настоящий zxcvbn как зависимость разработки. Рекомендации: [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) и [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Одна библиотека не обеспечивает соответствие системы аутентификации всем требованиям стандартов.
+
+### PasswordCompositionValidator
+
+Режим совместимости с существующими правилами состава пароля. Требует необязательное расширение `mbstring` только при использовании этого класса. Конструктор принимает `int $min = 8` и маску `int $flags` (по умолчанию все четыре флага `REQUIRE_UPPER`, `REQUIRE_LOWER`, `REQUIRE_DIGIT`, `REQUIRE_SPECIAL`). `validate(string $password): array` возвращает упорядоченный список `PasswordCompositionViolation`, пустой при успехе. Длина соответствует текущей внутренней кодировке mbstring; классы букв и цифр — ASCII, специальным считается любой байт вне ASCII-букв и цифр, включая пробел или NUL. Неизвестные биты игнорируются. Это сохранение прежнего поведения, а не современная политика создания паролей. Для новых паролей используйте `PasswordValidator` с явно настроенным списком запрещённых паролей.
