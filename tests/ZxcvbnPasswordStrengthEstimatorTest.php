@@ -54,9 +54,13 @@ it('maps upstream scores without inventing a rating for Unicode input', function
         ->toBe(PasswordStrength::from($upstream['score']));
 })->with(['пароль для теста', '🙂🔑🧪', 'éclair et café', "e\u{0301} example"]);
 
-it('isolates optional dependency and failure paths from the real vendor autoloader', function (): void {
+it('isolates optional dependency and failure paths from the real vendor autoloader', function (?string $disabledHandler): void {
+    $arguments = [PHP_BINARY, '-d', 'zend.exception_ignore_args=0'];
+    if ($disabledHandler !== null) {
+        $arguments = [...$arguments, '-d', 'disable_functions=' . $disabledHandler];
+    }
     $process = proc_open(
-        [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', __DIR__ . '/fixtures/estimator-boundary.php'],
+        [...$arguments, __DIR__ . '/fixtures/estimator-boundary.php'],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
     );
@@ -71,4 +75,4 @@ it('isolates optional dependency and failure paths from the real vendor autoload
     expect($status)->toBe(0, $stderr ?: 'Boundary subprocess failed.')
         ->and($stdout)->toBe("estimator boundary checks passed\n")
         ->and($stderr)->toBe('');
-});
+})->with([[null], ['set_error_handler'], ['restore_error_handler']]);

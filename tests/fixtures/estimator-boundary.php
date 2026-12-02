@@ -103,6 +103,25 @@ $callerHandler = static function () use (&$seen): bool {
     ++$seen;
     return true;
 };
+
+if (!function_exists('set_error_handler') || !function_exists('restore_error_handler')) {
+    if (function_exists('set_error_handler')) {
+        set_error_handler($callerHandler);
+    }
+
+    expectFailure(static fn () => $estimator->estimate($password, $context));
+    check(Zxcvbn::$calls === 0, 'missing handler support rejected before vendor invocation');
+    check($estimator->estimate('') === PasswordStrength::VeryWeak, 'empty input needs no handler');
+
+    if (function_exists('set_error_handler')) {
+        trigger_error('caller-warning', E_USER_WARNING);
+        check($seen === 1, 'caller error handler remains active');
+    }
+
+    echo "estimator boundary checks passed\n";
+    exit;
+}
+
 set_error_handler($callerHandler);
 
 try {

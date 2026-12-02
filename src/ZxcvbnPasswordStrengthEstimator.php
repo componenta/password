@@ -50,6 +50,10 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             return PasswordStrength::VeryWeak;
         }
 
+        if (!function_exists('set_error_handler') || !function_exists('restore_error_handler')) {
+            throw new PasswordStrengthEstimationException('The estimator requires PHP error handler support.');
+        }
+
         // Any catchable diagnostic from upstream may contain secret input or
         // indicate incomplete analysis. Do not forward it or return a partial score.
         // The call is synchronous; restore the caller's error handler on every path.
