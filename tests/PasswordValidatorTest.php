@@ -42,15 +42,15 @@ it('rejects invalid passwords in documented order and does not call dependencies
     expect($result->violations)->toBe([$violation])->and($result->strength)->toBeNull()
         ->and($blocklist->calls)->toBe(0)->and($estimator->calls)->toBe(0);
 })->with([
-    ['', PasswordViolation::TooShort],
-    [str_repeat('a', 14), PasswordViolation::TooShort],
-    [str_repeat('a', 129), PasswordViolation::TooLong],
-    [str_repeat('🙂', 129), PasswordViolation::TooManyBytes],
-    [str_repeat('x', 513) . "\0", PasswordViolation::TooManyBytes],
-    ["\0\xff", PasswordViolation::ContainsNullByte],
-    ["\xff", PasswordViolation::InvalidEncoding],
-    ["\xc0\x80", PasswordViolation::InvalidEncoding],
-    ["\xed\xa0\x80", PasswordViolation::InvalidEncoding],
+    'empty' => ['', PasswordViolation::TooShort],
+    'below minimum' => [str_repeat('a', 14), PasswordViolation::TooShort],
+    'over character limit' => [str_repeat('a', 129), PasswordViolation::TooLong],
+    'over byte and character limits' => [str_repeat('🙂', 129), PasswordViolation::TooManyBytes],
+    'byte limit before NUL' => [str_repeat('x', 513) . "\0", PasswordViolation::TooManyBytes],
+    'NUL before encoding' => ["\0\xff", PasswordViolation::ContainsNullByte],
+    'invalid leading byte' => ["\xff", PasswordViolation::InvalidEncoding],
+    'overlong sequence' => ["\xc0\x80", PasswordViolation::InvalidEncoding],
+    'surrogate' => ["\xed\xa0\x80", PasswordViolation::InvalidEncoding],
 ]);
 
 it('checks the entire password and context before optional estimation', function (): void {
@@ -103,8 +103,13 @@ it('validates context type, encoding and resource limits even for rejected passw
     $validator = new PasswordValidator(new ArrayPasswordBlocklist([]));
     expect(fn () => $validator->validate('', $context))->toThrow(\InvalidArgumentException::class);
 })->with([
-    [[1]], [['name' => 'user']], [["a\0b"]], [["\xff"]], [array_fill(0, 65, 'x')],
-    [[str_repeat('x', 513)]], [array_fill(0, 9, str_repeat('x', 512))],
+    'non-string value' => [[1]],
+    'associative array' => [['name' => 'user']],
+    'NUL' => [["a\0b"]],
+    'invalid UTF-8' => [["\xff"]],
+    'too many entries' => [array_fill(0, 65, 'x')],
+    'oversized entry' => [[str_repeat('x', 513)]],
+    'oversized total' => [array_fill(0, 9, str_repeat('x', 512))],
 ]);
 
 it('fails closed and removes secret-bearing provider exceptions', function (): void {

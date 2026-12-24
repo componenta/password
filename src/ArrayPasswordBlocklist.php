@@ -18,6 +18,15 @@ final readonly class ArrayPasswordBlocklist implements PasswordBlocklistInterfac
      */
     public function __construct(#[SensitiveParameter] iterable $passwords)
     {
+        $this->entries = self::index($passwords);
+    }
+
+    /**
+     * @param iterable<mixed> $passwords
+     * @return array<string, true>
+     */
+    private static function index(#[SensitiveParameter] iterable $passwords): array
+    {
         $entries = [];
         foreach ($passwords as $password) {
             if (!is_string($password)) {
@@ -26,7 +35,7 @@ final readonly class ArrayPasswordBlocklist implements PasswordBlocklistInterfac
             // Prefix prevents PHP's conversion of numeric string keys into integers.
             $entries['p:' . $password] = true;
         }
-        $this->entries = $entries;
+        return $entries;
     }
 
     #[\Override]

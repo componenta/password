@@ -105,12 +105,16 @@ Scores are approximate, depend on language/dictionaries and attacker assumptions
 
 | Signature | Contract |
 | --- | --- |
-| `PasswordHasherInterface::hash(string $password): string` | Creates a hash of the exact password. |
-| `PasswordVerifierInterface::verify(string $password, string $hash): bool` | Verifies the exact password against the stored hash. |
-| `PasswordRehashDeciderInterface::needsRehash(string $hash): bool` | Determines whether the hash needs replacement. |
+| `PasswordHasherInterface::hash(string $password): PasswordHash` | Creates a hash of the exact password. |
+| `PasswordVerifierInterface::verify(string $password, string\|PasswordHash $hash): bool` | Verifies the exact password against the stored hash. |
+| `PasswordRehashDeciderInterface::needsRehash(string\|PasswordHash $hash): bool` | Determines whether the hash needs replacement. |
 | `PasswordHasher::__construct(string $algorithm = PASSWORD_BCRYPT, array $options = [])` | Validates supported algorithm and options; snapshots configuration. |
 | `PasswordHasher::withAlgorithm(string $algorithm): self` | Returns a new immutable instance; changing algorithm resets options. |
 | `PasswordHasher::withOptions(array $options): self` | Returns a new immutable instance with the requested options. |
+
+`hash()` returns an immutable `PasswordHash`. Pass it directly to `verify()` and `needsRehash()`. Store `$hash->value` in a string column. Both methods also accept the stored string. The `algorithm` and `options` properties describe the stored hash. `equals()` compares two complete hashes. Use `verify()` to check a password.
+
+`SerializationMode::Disabled` blocks JSON and PHP serialization by default. `withMode()` returns a value with the requested `Json`, `Php` or `All` mode. PHP unserialization restores `Disabled`. Converting the object to a string exposes the full hash.
 
 `PasswordHasher` implements all three hashing-related interfaces and exposes readonly algorithm and options. It uses PHP's native password API. Argon2id is preferred for new deployments where available; bcrypt remains the explicit default for compatibility. Bcrypt passwords longer than 72 bytes or containing NUL are rejected by hashing and verification, not truncated. Verification supports native password algorithms and historical bcrypt variants ($2a$, $2b$, $2x$, $2y$). Unknown legacy crypt() hashes (including DES and MD5/SHA-crypt) and stored hashes containing NUL are rejected; migrate such credentials through a trusted reset flow. Use a trusted reset flow for existing incompatible passwords. Argon2 bounds account for effective default options; the sodium provider does not accept explicit threads and requires a time cost of at least 3 for Argon2i (Argon2id permits 1). Native alphabet validation, UTF-8 validation and bcrypt format recognition do not depend on PCRE settings. Operational resource limits still apply. The rehash decision compares algorithm and options; it does not validate a hash or replace verification.
 

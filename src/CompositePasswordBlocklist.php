@@ -20,6 +20,15 @@ final readonly class CompositePasswordBlocklist implements PasswordBlocklistInte
      */
     public function __construct(iterable $blocklists)
     {
+        $this->blocklists = self::snapshot($blocklists);
+    }
+
+    /**
+     * @param iterable<mixed> $blocklists
+     * @return non-empty-list<PasswordBlocklistInterface>
+     */
+    private static function snapshot(iterable $blocklists): array
+    {
         $snapshot = [];
         foreach ($blocklists as $blocklist) {
             if (!$blocklist instanceof PasswordBlocklistInterface) {
@@ -31,7 +40,7 @@ final readonly class CompositePasswordBlocklist implements PasswordBlocklistInte
         if ($snapshot === []) {
             throw new InvalidArgumentException('At least one password blocklist is required.');
         }
-        $this->blocklists = $snapshot;
+        return $snapshot;
     }
 
     /**

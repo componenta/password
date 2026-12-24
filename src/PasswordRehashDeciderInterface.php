@@ -6,5 +6,5 @@ namespace Componenta\Stdlib;
 
 interface PasswordRehashDeciderInterface
 {
-    public function needsRehash(string $hash): bool;
+    public function needsRehash(string|PasswordHash $hash): bool;
 }

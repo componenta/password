@@ -35,7 +35,17 @@ it('accepts all 95 printable ASCII characters and a disjoint symbol set', functi
 
 it('rejects invalid or biased alphabets', function (string $alphabet): void {
     expect(fn () => new PasswordGenerator($alphabet))->toThrow(\InvalidArgumentException::class);
-})->with(['', 'a', 'aa', 'aba', "a\n", "a\0", 'аб', "a\xff", str_repeat('a', 96)]);
+})->with([
+    'empty' => '',
+    'single character' => 'a',
+    'duplicate' => 'aa',
+    'non-adjacent duplicate' => 'aba',
+    'LF' => "a\n",
+    'NUL' => "a\0",
+    'non-ASCII' => 'аб',
+    'invalid UTF-8' => "a\xff",
+    'over 95 bytes' => str_repeat('a', 96),
+]);
 
 it('rejects unsupported lengths before generating', function (int $length): void {
     expect(fn () => (new PasswordGenerator())->generate($length))->toThrow(\InvalidArgumentException::class);

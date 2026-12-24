@@ -14,21 +14,21 @@ final readonly class PasswordGenerator implements PasswordGeneratorInterface
     public const SYMBOLS = '!#$%&()*+,-./:;=?@[]^_{|}~';
 
     private Randomizer $randomizer;
+    /** @var non-empty-string */
+    private string $alphabet;
 
     /**
      * @param string $alphabet Unique printable ASCII characters (including space).
      * @throws InvalidArgumentException
      */
-    public function __construct(private string $alphabet = self::ALPHANUMERIC)
+    public function __construct(string $alphabet = self::ALPHANUMERIC)
     {
-        $length = strlen($alphabet);
-
-        if ($length < 2 || $length > 95) {
+        if (strlen($alphabet) < 2 || strlen($alphabet) > 95) {
             throw new InvalidArgumentException('Password alphabet must contain 2 to 95 unique printable ASCII characters.');
         }
 
         $seen = [];
-        for ($i = 0; $i < $length; ++$i) {
+        for ($i = 0, $length = strlen($alphabet); $i < $length; ++$i) {
             $byte = ord($alphabet[$i]);
             if ($byte < 32 || $byte > 126 || isset($seen[$byte])) {
                 throw new InvalidArgumentException('Password alphabet must contain 2 to 95 unique printable ASCII characters.');
@@ -36,6 +36,7 @@ final readonly class PasswordGenerator implements PasswordGeneratorInterface
             $seen[$byte] = true;
         }
 
+        $this->alphabet = $alphabet;
         $this->randomizer = new Randomizer(new Secure());
     }
 

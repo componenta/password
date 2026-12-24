@@ -10,8 +10,10 @@ use SensitiveParameter;
 final readonly class PasswordHasher implements PasswordHasherInterface, PasswordVerifierInterface, PasswordRehashDeciderInterface
 {
     public string $algorithm;
+    /** @var array<string, positive-int> */
     public array $options;
 
+    /** @param array<array-key, mixed> $options */
     public function __construct(
         string $algorithm = PASSWORD_BCRYPT,
         array $options = [],
@@ -32,48 +34,55 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
             $snapshot[$name] = $value;
         }
 
-        if ($algorithm === PASSWORD_BCRYPT && isset($options['cost'])
-            && ($options['cost'] < 4 || $options['cost'] > 31)) {
+        if ($algorithm === PASSWORD_BCRYPT && isset($snapshot['cost'])
+            && ($snapshot['cost'] < 4 || $snapshot['cost'] > 31)) {
             throw new InvalidArgumentException('Bcrypt cost must be between 4 and 31.');
         }
 
         if ($algorithm !== PASSWORD_BCRYPT) {
-            $memory = $snapshot['memory_cost'] ?? PASSWORD_ARGON2_DEFAULT_MEMORY_COST;
-            $time = $snapshot['time_cost'] ?? PASSWORD_ARGON2_DEFAULT_TIME_COST;
-            $threads = $snapshot['threads'] ?? PASSWORD_ARGON2_DEFAULT_THREADS;
-
-            if (defined('PASSWORD_ARGON2_PROVIDER') && PASSWORD_ARGON2_PROVIDER === 'sodium') {
-                if (isset($snapshot['threads'])) {
-                    throw new InvalidArgumentException('The sodium Argon2 provider does not support the threads option.');
-                }
-                if ($algorithm === 'argon2i' && $time < 3) {
-                    throw new InvalidArgumentException('The sodium Argon2i provider requires a time cost of at least 3.');
-                }
-            }
-
-            if ($threads > 0xffffff || $time > 0xffffffff || $memory > 0xffffffff
-                || $threads > intdiv($memory, 8)) {
-                throw new InvalidArgumentException('Argon2 options exceed supported parameter bounds.');
-            }
+            self::validateArgonOptions($algorithm, $snapshot, defined('PASSWORD_ARGON2_PROVIDER') ? PASSWORD_ARGON2_PROVIDER : null);
         }
 
         $this->algorithm = $algorithm;
         $this->options = $snapshot;
     }
 
+    /** @param array<string, positive-int> $options */
+    private static function validateArgonOptions(string $algorithm, array $options, ?string $provider): void
+    {
+        $memory = $options['memory_cost'] ?? PASSWORD_ARGON2_DEFAULT_MEMORY_COST;
+        $time = $options['time_cost'] ?? PASSWORD_ARGON2_DEFAULT_TIME_COST;
+        $threads = $options['threads'] ?? PASSWORD_ARGON2_DEFAULT_THREADS;
+
+        if ($provider === 'sodium') {
+            if (isset($options['threads'])) {
+                throw new InvalidArgumentException('The sodium Argon2 provider does not support the threads option.');
+            }
+            if ($algorithm === 'argon2i' && $time < 3) {
+                throw new InvalidArgumentException('The sodium Argon2i provider requires a time cost of at least 3.');
+            }
+        }
+
+        if ($threads > 0xffffff || $time > 0xffffffff || $memory > 0xffffffff
+            || $threads > intdiv($memory, 8)) {
+            throw new InvalidArgumentException('Argon2 options exceed supported parameter bounds.');
+        }
+    }
+
     #[\Override]
-    public function hash(#[SensitiveParameter] string $password): string
+    public function hash(#[SensitiveParameter] string $password): PasswordHash
     {
         if ($this->algorithm === PASSWORD_BCRYPT && (strlen($password) > 72 || str_contains($password, "\0"))) {
             throw new InvalidArgumentException('Bcrypt passwords must not exceed 72 bytes or contain NUL bytes.');
         }
 
-        return password_hash($password, $this->algorithm, $this->options);
+        return new PasswordHash(password_hash($password, $this->algorithm, $this->options));
     }
 
     #[\Override]
-    public function verify(#[SensitiveParameter] string $password, string $hash): bool
+    public function verify(#[SensitiveParameter] string $password, PasswordHash|string $hash): bool
     {
+        $hash = (string) $hash;
         // Reject malformed stored hashes before passing them to C-backed providers.
         if (str_contains($hash, "\0")) {
             return false;
@@ -96,9 +105,9 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
     }
 
     #[\Override]
-    public function needsRehash(string $hash): bool
+    public function needsRehash(string|PasswordHash $hash): bool
     {
-        return password_needs_rehash($hash, $this->algorithm, $this->options);
+        return password_needs_rehash((string) $hash, $this->algorithm, $this->options);
     }
 
     public function withAlgorithm(string $algorithm): self
@@ -107,6 +116,7 @@ final readonly class PasswordHasher implements PasswordHasherInterface, Password
         return new self($algorithm, $algorithm === $this->algorithm ? $this->options : []);
     }
 
+    /** @param array<array-key, mixed> $options */
     public function withOptions(array $options): self
     {
         return new self($this->algorithm, $options);

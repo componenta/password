@@ -93,15 +93,7 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
             throw new PasswordStrengthEstimationException('The estimator requires UTF-8 mbstring encoding.');
         }
 
-        $order = mb_detect_order();
-        if (!is_array($order) || $order === []) {
-            throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
-        }
-        foreach ($order as $encoding) {
-            if (!in_array(strtoupper($encoding), ['ASCII', 'UTF-8', 'UTF8'], true)) {
-                throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
-            }
-        }
+        self::assertDetectionOrder(mb_detect_order());
 
         // Some upstream matchers conflate PCRE errors with no matches. Require
         // at least PHP's default limits and values representable by PCRE2's
@@ -113,6 +105,18 @@ final readonly class ZxcvbnPasswordStrengthEstimator implements PasswordStrength
         if ($backtrack < 1000000 || $backtrack > 0xffffffff
             || $recursion < 100000 || $recursion > 0xffffffff) {
             throw new PasswordStrengthEstimationException('The estimator requires PHP PCRE limits between their defaults and 4294967295.');
+        }
+    }
+
+    private static function assertDetectionOrder(mixed $order): void
+    {
+        if (!is_array($order) || $order === []) {
+            throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
+        }
+        foreach ($order as $encoding) {
+            if (!is_string($encoding) || !in_array(strtoupper($encoding), ['ASCII', 'UTF-8', 'UTF8'], true)) {
+                throw new PasswordStrengthEstimationException('The estimator requires ASCII/UTF-8 encoding detection.');
+            }
         }
     }
 }

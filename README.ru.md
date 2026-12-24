@@ -105,12 +105,16 @@ $result = $validator->validate($password, [$username, $email]);
 
 | Сигнатура | Назначение |
 | --- | --- |
-| `PasswordHasherInterface::hash(string $password): string` | Создаёт хеш исходного пароля. |
-| `PasswordVerifierInterface::verify(string $password, string $hash): bool` | Проверяет исходный пароль по сохранённому хешу. |
-| `PasswordRehashDeciderInterface::needsRehash(string $hash): bool` | Определяет необходимость обновления хеша. |
+| `PasswordHasherInterface::hash(string $password): PasswordHash` | Создаёт хеш исходного пароля. |
+| `PasswordVerifierInterface::verify(string $password, string\|PasswordHash $hash): bool` | Проверяет исходный пароль по сохранённому хешу. |
+| `PasswordRehashDeciderInterface::needsRehash(string\|PasswordHash $hash): bool` | Определяет необходимость обновления хеша. |
 | `PasswordHasher::__construct(string $algorithm = PASSWORD_BCRYPT, array $options = [])` | Проверяет алгоритм и параметры, копирует конфигурацию. |
 | `PasswordHasher::withAlgorithm(string $algorithm): self` | Создаёт новый неизменяемый экземпляр; при смене алгоритма параметры сбрасываются. |
 | `PasswordHasher::withOptions(array $options): self` | Создаёт новый неизменяемый экземпляр с заданными параметрами. |
+
+`hash()` возвращает неизменяемый `PasswordHash`. Передавайте его напрямую в `verify()` и `needsRehash()`. Для записи в строковое поле используйте `$hash->value`. Оба метода принимают и строку из хранилища. Значение `algorithm` и параметры `options` описывают сохранённый хеш. `equals()` сравнивает два хеша целиком. Для проверки пароля используйте `verify()`.
+
+По умолчанию `SerializationMode::Disabled` запрещает сериализацию в JSON и PHP. `withMode()` возвращает объект с выбранным режимом `Json`, `Php` или `All`. После восстановления из PHP режим снова `Disabled`. Строковое представление содержит полный хеш.
 
 `PasswordHasher` реализует все три контракта и предоставляет неизменяемые свойства algorithm и options. Используется штатный механизм PHP. Для новых систем рекомендуется Argon2id при наличии поддержки; bcrypt остаётся по умолчанию ради совместимости. Пароли длиннее 72 байт или содержащие NUL отклоняются при хешировании и проверке bcrypt без обрезания. Проверяются хеши штатных алгоритмов PHP и исторические варианты bcrypt ($2a$, $2b$, $2x$, $2y$). Неизвестные устаревшие хеши crypt() (в том числе DES, MD5/SHA-crypt) и сохранённые хеши с NUL отклоняются; для перехода используйте безопасный сброс пароля. Для ранее созданных несовместимых хешей требуется безопасный сброс пароля. Ограничения параметров Argon2 проверяются с учётом значений по умолчанию; реализация на базе sodium не поддерживает явный параметр threads и требует time_cost не ниже 3 для Argon2i (для Argon2id допустимо значение 1). Штатная проверка алфавита, корректности UTF-8 и формата bcrypt не зависит от настроек PCRE. Ограничения ресурсов окружения сохраняются. Решение о повторном хешировании сравнивает алгоритм и параметры; оно не проверяет корректность хеша и не заменяет проверку пароля.
 

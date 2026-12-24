@@ -41,7 +41,7 @@ foreach ([$password . 'x', "a\0x"] as $invalidPassword) {
 }
 
 foreach (['2a', '2b', '2x', '2y'] as $variant) {
-    $historical = '$' . $variant . substr($hash, 3);
+    $historical = '$' . $variant . substr($hash->value, 3);
     check($hasher->verify($password, $historical), 'valid bcrypt password');
     check(!$hasher->verify($password . 'x', $historical), 'bcrypt truncation guard');
     check(!$hasher->verify("a\0x", $hasher->hash('a')), 'bcrypt NUL guard');

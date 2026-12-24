@@ -61,7 +61,7 @@ it('does not retain references to mutable caller configuration', function (): vo
     $hasher = new PasswordHasher(options: $options);
     $cost = 5;
     expect($hasher->options)->toBe(['cost' => 4])
-        ->and(password_get_info($hasher->hash('secret'))['options']['cost'])->toBe(4);
+        ->and(password_get_info($hasher->hash('secret')->value)['options']['cost'])->toBe(4);
 });
 
 it('validates Argon2 parameters against effective default options', function (): void {
@@ -120,7 +120,7 @@ it('rejects unsupported crypt hashes even when native password_verify accepts th
 it('preserves historical bcrypt hash variants while enforcing their input bounds', function (string $variant): void {
     $password = str_repeat('a', 72);
     $hasher = new PasswordHasher(options: ['cost' => 4]);
-    $hash = '$' . $variant . substr($hasher->hash($password), 3);
+    $hash = '$' . $variant . substr($hasher->hash($password)->value, 3);
 
     expect($hasher->verify($password, $hash))->toBeTrue()
         ->and($hasher->verify($password . 'extra', $hash))->toBeFalse()
@@ -174,6 +174,6 @@ it('validates Argon2i minimum time cost for the active native provider', functio
     $password = 'fixture password';
     $hash = $hasher->hash($password);
     expect($hasher->verify($password, $hash))->toBeTrue()
-        ->and(password_get_info($hash)['options']['time_cost'])->toBe($time)
+        ->and(password_get_info($hash->value)['options']['time_cost'])->toBe($time)
         ->and($hasher->needsRehash($hash))->toBeFalse();
 })->with([1, 2, 3]);

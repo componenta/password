@@ -8,8 +8,8 @@
     },
     "require-dev": {
         "bjeavons/zxcvbn-php": "^1.4.2",
-        "pestphp/pest": "^4.0",
-        "phpunit/phpunit": "^12.0"
+        "pestphp/pest": "^4.0 || ^5.5",
+        "phpunit/phpunit": "^12.0 || ^13.4.7"
     },
     "autoload": {
         "psr-4": {
@@ -36,5 +36,11 @@
         "check": [
             "@test"
         ]
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "3.0.x-dev",
+            "dev-dev": "3.0.x-dev"
+        }
     }
 }

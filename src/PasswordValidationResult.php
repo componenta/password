@@ -19,6 +19,18 @@ final readonly class PasswordValidationResult
         array $violations,
         public ?PasswordStrength $strength = null,
     ) {
+        $this->violations = self::snapshot($violations);
+        if (in_array(PasswordViolation::InsufficientStrength, $this->violations, true) && $strength === null) {
+            throw new InvalidArgumentException('A strength violation requires a strength estimate.');
+        }
+    }
+
+    /**
+     * @param array<mixed> $violations
+     * @return list<PasswordViolation>
+     */
+    private static function snapshot(array $violations): array
+    {
         if (!array_is_list($violations)) {
             throw new InvalidArgumentException('Password violations must be a list.');
         }
@@ -31,11 +43,7 @@ final readonly class PasswordValidationResult
             $snapshot[] = $violation;
         }
 
-        if (in_array(PasswordViolation::InsufficientStrength, $snapshot, true) && $strength === null) {
-            throw new InvalidArgumentException('A strength violation requires a strength estimate.');
-        }
-
-        $this->violations = $snapshot;
+        return $snapshot;
     }
 
     public function isValid(): bool
